@@ -103,6 +103,19 @@ O link libera **um** deployment para quem não tem conta na Vercel. É registrad
   ```
   Ou pelo botão **Share** do deployment no painel. Use `"regenerate": true` para trocar o link. Revogue os links de deployments substituídos quando o cliente já tiver o novo.
 
+## Endereço estável
+
+O cliente usa um endereço permanente: `https://devhenriques-preview.vercel.app/`, o alias de produção.
+
+- **Atualização:**
+  1. publicar a variante privada como preview e validá-la;
+  2. reapontar o alias: `npx vercel alias set <deployment-novo>.vercel.app devhenriques-preview.vercel.app`.
+- **Link do cliente:** gerado **uma vez no próprio alias** (`PATCH /aliases/devhenriques-preview.vercel.app/protection-bypass` com `{}`). Testado com um alias temporário: o mesmo link continua válido depois do reapontamento.
+- **Cuidado:** não revogue o link de um alias enquanto ele aponta para um deployment cujo link também esteja em uso. Nesse caso, o link do deployment deixou de funcionar no teste.
+- **Rollback:** reapontar o alias para o deployment anterior.
+
+**Suspenso no plano Hobby:** os Termos de Serviço da Vercel restringem o Hobby a uso não comercial. Reapontamentos e novas publicações da homologação comercial só voltam com hospedagem compatível.
+
 ## Rollback
 
 - **Variante privada:** os deployments anteriores continuam existindo e protegidos. Para voltar, gere (ou reutilize) o link compartilhável do deployment anterior e envie ao cliente. Se ele já tiver sido excluído, refaça o passo 6 a partir do backup `.previous-*-private-review` ou reexporte a partir do commit correspondente do devHenriques.
