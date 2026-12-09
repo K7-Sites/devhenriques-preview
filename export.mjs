@@ -13,6 +13,7 @@ const sha = data => createHash('sha256').update(data).digest('hex');
 const git = (...args) => execFileSync('git', ['--no-optional-locks','-C',source,...args]);
 const stamp = () => sha(Buffer.concat([git('rev-parse','HEAD'),git('status','--porcelain'),git('diff','HEAD','--binary'),fs.readFileSync(path.join(theme,'dist/.vite/manifest.json'))]));
 const before = stamp();
+const privateReview = process.argv.includes('--private');
 async function fetchLocal(url) {
   if (new URL(url).origin !== origin) throw Error('Origem inesperada');
   const response = await fetch(url,{redirect:'error'});
@@ -41,7 +42,42 @@ function capture(raw,kind) {
   return target;
 }
 if ($('#wpadminbar,body.logged-in').length) throw Error('Sessão autenticada');
-$('.k7-indicators,.k7-projects,.k7-safety__refs,[data-local-preview]').remove();
+// Reuse the theme's grids and reveal attributes, replacing local-only descendants
+// before collecting any media URLs (including srcset and accessible labels).
+if(privateReview){
+  $('.k7-indicators__item,.k7-projects').removeAttr('data-local-preview');
+  $('.k7-indicators__eyebrow,.k7-projects__eyebrow').append(' · Dados provisórios');
+} else {
+$('.k7-indicators__item[data-local-preview]').each((_,e)=>{
+  const item=$(e);
+  const label=item.find('.k7-stat__label').text();
+  item.removeAttr('data-local-preview').empty().append('<p class="k7-stat"><span class="k7-stat__value">—</span><span class="k7-stat__label"></span></p>');
+  item.find('.k7-stat__label').text(label+' · ilustrativo');
+});
+$('.k7-projects[data-local-preview]').removeAttr('data-local-preview');
+$('.k7-projects__title').text('Obras realizadas');
+}
+$('.k7-projects__logo[data-local-preview],.k7-safety__refs [data-local-preview]').each((_,e)=>{
+  $(e).removeAttr('data-local-preview').empty().append('<span>Marca ilustrativa</span>');
+});
+$('[data-local-preview]').remove();
+const summaries=[
+  'Uma prévia dos pontos que podem compor uma revisão das instalações elétricas.',
+  'Uma prévia dos assuntos previstos para o artigo sobre segurança contra incêndio.',
+  'Uma prévia dos temas ligados à reforma e à ampliação dos centros de medição.',
+];
+const cards=$('.k7-blog article');
+if(cards.length!==summaries.length) throw Error('Revise a seleção de artigos demonstrativos.');
+cards.each((i,e)=>{
+  const card=$(e);
+  const title=card.find('.k7-card__title a');
+  title.text(privateReview ? title.text().replace(/^\[TESTE\]\s*/i,'') : 'Conteúdo ilustrativo · '+card.find('.k7-card__category').text());
+  card.find('.k7-card__test').text('Ilustrativo');
+  const excerpt=card.find('.k7-card__excerpt');
+  excerpt.text(privateReview ? excerpt.text().replace(/\bTESTE\b/gi,'demonstração') : summaries[i]);
+  const empty=card.find('.k7-card__media--empty');
+  empty.empty().append('<span>Imagem ilustrativa a definir</span>');
+});
 $('article').filter((_,e)=>/\bTESTE\b/i.test($(e).text())).remove();
 $('form,iframe,script:not(#k7-institutional-js-module),meta[name=generator],link:not([rel=stylesheet]),#wp-emoji-styles-inline-css').remove();
 $('meta[name=robots]').attr('content','noindex, nofollow, noarchive');
@@ -103,7 +139,7 @@ for(const [name,data] of files) {
   fs.mkdirSync(path.dirname(filename),{recursive:true});
   fs.writeFileSync(filename,data);
 }
-const output=path.join(root,'public'), backup=path.join(root,'.previous-'+Date.now());
+const output=path.join(root,privateReview?'private-review':'public'), backup=path.join(root,'.previous-'+Date.now());
 if(fs.existsSync(output)) fs.renameSync(output,backup);
 try {fs.renameSync(next,output);} catch(err){if(fs.existsSync(backup)) fs.renameSync(backup,output);throw err;}
 console.log(JSON.stringify({files:files.size,bytes:[...files.values()].reduce((n,v)=>n+Buffer.byteLength(v),0),sourceFingerprint:before},null,2));
