@@ -1,5 +1,8 @@
 private-review/
+private-static/
 evidence/
+.vercel/
+.env*
 .previous-*/
 .export-*/
 node_modules/
