@@ -1,0 +1,1 @@
+let timer; document.addEventListener('click', event => { if (!event.target.closest('[data-preview-unavailable]')) return; event.preventDefault(); const note = document.getElementById('preview-note'); note.style.display = 'block'; clearTimeout(timer); timer = setTimeout(() => note.style.display = 'none', 3500); });

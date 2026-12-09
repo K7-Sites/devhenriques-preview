@@ -1,0 +1,1 @@
+function e(){let e=document.querySelector(`[data-sticky-header]`),t=document.querySelector(`[data-sticky-sentinel]`);e&&t&&`IntersectionObserver`in window&&new IntersectionObserver(([t])=>{e.classList.toggle(`is-stuck`,!t.isIntersecting)}).observe(t)}export{e as default};
