@@ -13,9 +13,46 @@ O fluxo também está documentado no projeto WordPress, em `docs/HOMOLOGACAO.md`
 | Conteúdo restrito | substituído: "Marca ilustrativa", indicadores "—", títulos e resumos ilustrativos no Blog | presente: oito logotipos, cinco contadores, títulos do Blog |
 | Publicação | nenhuma (o push não gera deploy) | deployment de **preview** pela Vercel CLI, acessado por link compartilhável |
 
-As duas variantes compartilham o mesmo layout, CSS, JS, fontes e animações. Só muda o conteúdo restrito. A variante privada também tem ajustes manuais feitos depois da exportação (logotipos e favicon), então **não pode ser regenerada só com o `export.mjs`** (ver "Pendências").
+As duas variantes compartilham o mesmo layout, CSS, JS, fontes, animações e botões flutuantes. Só muda o conteúdo restrito. As duas são geradas pelo `export.mjs`, sem ajustes manuais:
+
+| Arquivo | Função |
+|---|---|
+| `export.mjs` | Captura a Home do WordPress local e gera `public/` e/ou `private-review/` a partir da mesma captura |
+| `verify.mjs` | Verificação de segurança e integridade de uma variante (usada pelo exportador, pelo `check.mjs` e antes de qualquer publicação) |
+| `check.mjs` | Comparação visual com o WordPress e testes de interação em oito larguras |
+| `private-static/` | Arquivos da variante privada sem origem no WordPress (hoje, o favicon provisório); ignorada pelo Git e pela Vercel |
 
 Backups locais das versões anteriores ficam em `.previous-*` (ignorados pelo Git e pela Vercel).
+
+### Regras do exportador
+
+- **Origem:** exige o devHenriques sem alterações não commitadas e o WordPress local servindo o build atual do tema. Captura o HTML uma vez, gera as variantes pedidas e confere se a origem não mudou durante a captura.
+- **Mídia:**
+  - a pública só leva imagens com status `autorizada` no manifesto e o logotipo da empresa;
+  - a privada também leva as marcas com `presentationPermissions.privateClientReview = permitted`;
+  - qualquer outra imagem interrompe a exportação.
+- **Variante privada:** mantém os oito logotipos, os cinco contadores com "Dados provisórios", os títulos do Blog sem "[TESTE]" e o aviso "Marcas e vínculos provisórios, sujeitos à aprovação do cliente". Inclui o favicon de `private-static/`.
+- **Variante pública:** troca marcas por "Marca ilustrativa", indicadores por "—" e o Blog por textos ilustrativos. Não leva favicon.
+- **Saída:** cada variante é escrita numa pasta temporária, verificada pelo `verify.mjs` e só então substitui a anterior, que vira `.previous-*`. Se nada mudou, a saída fica intacta (`"unchanged": true`).
+- **Idempotência:** a mesma origem gera bytes idênticos.
+
+### O que o `verify.mjs` reprova
+
+- **Arquivos:**
+  - extensão fora da lista;
+  - `.env*`, `.vercel`, `.sql`, `.zip`, `.log` ou `.map`;
+  - recurso referenciado e ausente;
+  - arquivo órfão.
+- **Conteúdo:**
+  - referência local (`devhenriques.test`, `/wp-content/`, `wp-json`, caminhos do Windows);
+  - "[TESTE]" ou "TESTE" visível;
+  - possíveis segredos (`_vercel_share`, bypass, tokens da Vercel/GitHub/AWS, chaves privadas, constantes do `wp-config`);
+  - formulário no estático.
+- **Imagens:** fora das regras de mídia da variante.
+- **Pública:** logotipos com imagem, contadores, "Dados provisórios", favicon ou referência a marca restrita.
+- **Privada:** menos de 8 logotipos com imagem, menos de 5 contadores, sem favicon ou sem o aviso de marcas provisórias.
+- **As duas variantes:** sem os 3 cards do Blog, os 8 espaços de marca, os botões flutuantes (WhatsApp sem link enquanto não houver número), as animações ou o `noindex`.
+- **Repositório:** `private-review/`, `private-static/`, `evidence/`, `.vercel/` ou `.env*` rastreados ou fora do `.gitignore`/`.vercelignore`.
 
 ## Deploy automático bloqueado
 
@@ -33,15 +70,15 @@ O `vercel.json` define `"ignoreCommand": "exit 0"`. Todo build disparado pela in
 Pré-requisitos: Node.js 22.13+, `npm ci` neste repositório, Microsoft Edge (testes), WordPress local em execução e Vercel CLI via `npx vercel`. No Git Bash, chamadas `npx vercel api /...` exigem `MSYS_NO_PATHCONV=1`.
 
 1. **Origem:** implemente e teste no WordPress. Revise as autorizações no CMS, no manifesto de mídia e no controle de conteúdo.
-2. **Backup:** copie `public/` e `private-review/` para `.previous-<timestamp>-*`.
-3. **Aplicação:** enquanto o exportador estiver pendente, aplique só a mudança aprovada como patch sobre as duas variantes. Use a marcação do HTML do WordPress, as variáveis de token novas e os bundles do build atual (`assets/dist`), removendo os bundles substituídos. Revise o diff: nada fora do escopo pode mudar.
-4. **Testes locais:** `node check.mjs` e `node check.mjs --private`, mais os testes específicos da mudança. Sirva cada variante com `python -m http.server <porta> --bind 127.0.0.1 --directory <pasta>`.
+2. **Exportação:** `npm run export` (equivale a `node export.mjs --all`). O backup das variantes anteriores é automático (`.previous-*`). Revise o diff de `public/` e compare `private-review/` com o backup: nada fora do escopo aprovado pode mudar.
+3. **Verificação:** `npm run verify`.
+4. **Testes locais:** `npm run check`, que roda o `check.mjs` nas duas variantes, mais os testes específicos da mudança. Sirva cada variante com `python -m http.server <porta> --bind 127.0.0.1 --directory <pasta>`.
 5. **Variante pública:** confira que o diff só contém `public/` e arquivos de projeto, sem material restrito. Faça commit e push em `main`; o build automático deve aparecer como *Canceled*.
 6. **Variante privada:** crie uma pasta temporária **fora do repositório** com:
    - `public/` = cópia de `private-review/`;
    - `vercel.json` = o deste repositório **sem** `ignoreCommand`.
 
-   Rode `npx vercel link --yes --project devhenriques-preview --scope k7-sites`. **Apague o `.env.local`** que o link cria (contém um token OIDC). Depois rode `npx vercel deploy --yes --target preview`.
+   Rode `npx vercel link --yes --project devhenriques-preview --scope k7-sites`. **Apague o `.env.local`** que o link cria (contém um token OIDC). Rode `node verify.mjs <pasta-temporária>/public private` e, só se aprovado, `npx vercel deploy --yes --target preview`.
 7. **Verificação do deployment:** liste os arquivos do deployment (`/v6/deployments/<id>/files`) e confirme que só há o site e o `vercel.json`, sem `.env*` nem `.vercel`.
 8. **Link compartilhável:** gere o link para o novo deployment e valide (seção abaixo).
 9. **Comunicação:** envie o link novo ao cliente por canal privado. Os links de deployments anteriores continuam válidos até serem revogados.
@@ -68,7 +105,7 @@ O link libera **um** deployment para quem não tem conta na Vercel. É registrad
 
 ## Rollback
 
-- **Variante privada:** os deployments anteriores continuam existindo e protegidos. Para voltar, gere (ou reutilize) o link compartilhável do deployment anterior e envie ao cliente. Se ele já tiver sido excluído, refaça o passo 6 a partir do backup `.previous-*-private-review`.
+- **Variante privada:** os deployments anteriores continuam existindo e protegidos. Para voltar, gere (ou reutilize) o link compartilhável do deployment anterior e envie ao cliente. Se ele já tiver sido excluído, refaça o passo 6 a partir do backup `.previous-*-private-review` ou reexporte a partir do commit correspondente do devHenriques.
 - **Variante pública:** `git revert` do commit em `main` e push. Não gera deploy.
 - **Produção:** não é usada para a homologação e continua protegida. Não promova deployments nem altere o `ignoreCommand` sem decisão registrada.
 - **Desativação:** revogue os links compartilháveis. Pausar ou excluir o projeto só com autorização do responsável.
@@ -82,8 +119,5 @@ O link libera **um** deployment para quem não tem conta na Vercel. É registrad
 
 ## Pendências
 
-- **`export.mjs`:** está preso às impressões digitais da origem anterior aos botões flutuantes e recusa a origem atual. Além disso, não reproduz os ajustes manuais da variante privada (logotipos e favicon). Antes de uma nova exportação: atualizar as impressões após revisão e incorporar ao exportador os ajustes da variante privada, para não perdê-los.
-- **`check.mjs`:**
-  - exige zero imagens nos logotipos nas duas variantes e falha na privada, que tem as oito imagens autorizadas; a asserção precisa depender da variante;
-  - não cobre os botões flutuantes (visibilidade após ~400px, rolagem suave, teclado, prévia do WhatsApp sem link, sobreposição no rodapé).
-- **Favicon:** existe só na variante privada. A variante pública responde 404 em `/favicon.ico` (pré-existente).
+- **Favicon:** o arquivo atual é provisório e não tem origem no WordPress. Por isso fica só na variante privada, e a pública responde 404 em `/favicon.ico`. Ele será substituído quando o cliente entregar o logotipo em vetor e o favicon oficial.
+- **Deployment privado atual:** foi publicado a partir do patch da etapa 07.15. O conteúdo é o mesmo do exportador novo, com diferença só de serialização do HTML. A próxima publicação já sai do `npm run export`.
