@@ -6,6 +6,11 @@ import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const output=process.argv.includes('--private')?'private-review':'public';
+{
+  const {verifyVariant,verifyRepository}=await import('./verify.mjs');
+  const problems=[...verifyVariant(path.join(root,output),output==='public'?'public':'private'),...verifyRepository()];
+  if(problems.length){console.error('verify.mjs reprovou '+output+':\n- '+problems.join('\n- '));process.exit(1);}
+}
 const evidence=path.join(root,'evidence');
 fs.mkdirSync(evidence,{recursive:true});
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2','.webp':'image/webp','.png':'image/png','.txt':'text/plain'};
@@ -69,7 +74,31 @@ try {
     assert(await page.locator('#preview-note').isVisible());
     assert.equal(await page.locator('.k7-indicators__item').count(),4);
     assert.equal(await page.locator('.k7-projects__logo,.k7-safety__refs-grid li').count(),8);
-    assert.equal(await page.locator('.k7-projects img,.k7-safety__refs img,[data-local-preview]').count(),0);
+    // Marcas restritas: imagens só na variante privada; nunca data-local-preview.
+    assert.equal(await page.locator('.k7-projects img,.k7-safety__refs img').count(),output==='private-review'?8:0);
+    assert.equal(await page.locator('[data-local-preview]').count(),0);
+    // Botões flutuantes (etapas 07.15 e 07.15.1).
+    const top=page.locator('[data-floating-top]'), wa=page.locator('.k7-floating__whatsapp');
+    assert.equal(await wa.count(),1);
+    if(!(await wa.evaluate(e=>e.matches('a')))){
+      assert.equal(await wa.getAttribute('href'),null);
+      assert.equal(await wa.getAttribute('role'),'img');
+      assert.equal(await wa.evaluate(e=>e.tabIndex),-1);
+    }
+    await page.evaluate(()=>scrollTo({top:300,behavior:'instant'}));await page.waitForTimeout(400);
+    assert.equal(await top.evaluate(e=>getComputedStyle(e).visibility),'hidden');
+    await page.evaluate(()=>scrollTo({top:1200,behavior:'instant'}));await page.waitForTimeout(500);
+    assert.equal(await top.evaluate(e=>getComputedStyle(e).visibility),'visible');
+    const [tb,wb]=[await top.boundingBox(),await wa.boundingBox()];
+    assert(Math.abs((tb.x+tb.width/2)-(wb.x+wb.width/2))<1 && tb.y+tb.height<=wb.y,'botões fora da coluna');
+    await top.click();await page.waitForTimeout(60);
+    assert(await page.evaluate(()=>scrollY)>0,'rolagem ao topo deveria ser suave');
+    await page.waitForFunction(()=>scrollY===0,null,{timeout:5000});
+    await page.evaluate(()=>scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));await page.waitForTimeout(600);
+    const footer=await page.locator('.k7-footer__bottom *').evaluateAll(n=>n.filter(e=>!e.childElementCount&&e.textContent.trim()).map(e=>{const r=e.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height};}));
+    for(const b of [await top.boundingBox(),await wa.boundingBox()])for(const f of footer)
+      assert(!(f.x<b.x+b.width&&b.x<f.x+f.w&&f.y<b.y+b.height&&b.y<f.y+f.h),'botão flutuante sobre o rodapé');
+    await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
     const hero=page.locator('[data-hero-next]');await hero.hover();
     const active=await page.locator('[data-hero-dot].is-active').getAttribute('data-hero-dot');
     await hero.click();
