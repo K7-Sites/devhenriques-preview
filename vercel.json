@@ -3,7 +3,7 @@
   "buildCommand": "",
   "installCommand": "",
   "outputDirectory": "public",
-  "ignoreCommand": "git log -1 --format=%s | grep -Fxq 'fix: restore full home for private visual review'",
+  "ignoreCommand": "exit 0",
   "headers": [
     {
       "source": "/(.*)",
