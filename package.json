@@ -1,4 +1,10 @@
 {
+  "private": true,
+  "scripts": {
+    "export": "node export.mjs --all",
+    "verify": "node verify.mjs public public && node verify.mjs private-review private",
+    "check": "node check.mjs && node check.mjs --private"
+  },
   "dependencies": {
     "cheerio": "^1.2.0",
     "playwright-core": "^1.65.2"
