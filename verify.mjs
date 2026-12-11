@@ -65,11 +65,16 @@ export function verifyVariant(dir, variant, source = path.join(root, '../devHenr
 	const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 	const $ = load(html);
 	const refs = new Set();
-	$('[src],[href],[srcset]').each((_, e) => {
+	for(const pagePath of list.filter(f=>f.endsWith('.html'))){
+	const doc=load(fs.readFileSync(path.join(dir,pagePath),'utf8'));
+	if(doc('form').length || doc('meta[name=robots]').attr('content')!=='noindex, nofollow, noarchive') fail('Página insegura: '+pagePath);
+	doc('[src],[href],[srcset]').each((_, e) => {
 		for (const attr of ['src', 'href']) { const v = $(e).attr(attr); if (v && v.startsWith('/') && v !== '/') refs.add(v.split(/[?#]/)[0]); }
 		const s = $(e).attr('srcset');
 		if (s) for (const piece of s.split(',')) { const u = piece.trim().split(/\s+/)[0]; if (u.startsWith('/')) refs.add(u); }
 	});
+	}
+	for(const r of [...refs]) if(r.endsWith('/')) refs.add(r+'index.html');
 	for (const m of html.matchAll(/url\((['"]?)(\/assets\/[^)'"]+)\1\)/g)) refs.add(m[2]);
 	for (const css of list.filter(f => f.endsWith('.css'))) {
 		for (const m of fs.readFileSync(path.join(dir, css), 'utf8').matchAll(/url\((['"]?)(\/assets\/[^)'"]+)\1\)/g)) refs.add(m[2]);
@@ -77,7 +82,7 @@ export function verifyVariant(dir, variant, source = path.join(root, '../devHenr
 	for (const js of list.filter(f => f.endsWith('.js'))) {
 		for (const m of fs.readFileSync(path.join(dir, js), 'utf8').matchAll(/["'`]\.\/([\w.-]+\.js)["'`]/g)) refs.add('/assets/js/' + m[1]);
 	}
-	for (const r of refs) if (!list.includes(r)) fail('Recurso referenciado e ausente: ' + r);
+	for (const r of refs) if (!list.includes(r) && !(r.endsWith('/') && list.includes(r+'index.html'))) fail('Recurso referenciado e ausente: ' + r);
 	const expectedRoot = new Set(['/index.html', '/robots.txt', '/assets/notice.js', '/favicon.ico']);
 	for (const f of list) if (!refs.has(f) && !expectedRoot.has(f)) fail('Arquivo órfão (não referenciado): ' + f);
 

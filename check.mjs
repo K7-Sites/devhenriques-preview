@@ -16,7 +16,7 @@ fs.mkdirSync(evidence,{recursive:true});
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2','.webp':'image/webp','.png':'image/png','.txt':'text/plain'};
 const server=http.createServer((req,res)=>{
   const pathname=new URL(req.url,'http://localhost').pathname;
-  const file=path.resolve(root,output,'.'+(pathname==='/'?'/index.html':pathname));
+  const file=path.resolve(root,output,'.'+(pathname.endsWith('/')?pathname+'index.html':pathname));
   if(!file.startsWith(path.join(root,output)+path.sep)||!fs.existsSync(file)){res.writeHead(404);res.end();return;}
   res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');
   fs.createReadStream(file).pipe(res);

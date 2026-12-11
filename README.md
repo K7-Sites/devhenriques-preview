@@ -1,6 +1,6 @@
-# Homologação visual da Home
+# Homologação visual da Home e dos serviços
 
-Prévia estática da Home de Henriques Marques Engenharia e Tecnologia, gerada a partir do HTML do WordPress local (projeto devHenriques, pasta irmã). Serve só para a homologação visual com o cliente: não envia formulários e as páginas internas exibem um aviso de "versão definitiva".
+Prévia estática gerada a partir do HTML do WordPress local. A variante privada inclui a Home e seis páginas sob `/areas-de-atuacao/`, com os mesmos slugs do WordPress. A variante pública contém apenas a Home elegível. Links para páginas futuras mostram o aviso de versão definitiva. O índice de áreas de atuação aponta para a grade da Home. Nenhum formulário envia dados.
 
 O fluxo também está documentado no projeto WordPress, em `docs/HOMOLOGACAO.md`.
 

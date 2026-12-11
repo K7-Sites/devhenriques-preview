@@ -42,6 +42,14 @@ async function fetchLocal(url) {
 }
 
 const page = await fetchLocal(origin + '/');
+const routes = new Map([['/',page]]);
+for (const slug of ['projetos-de-engenharia','instalacoes-eletricas','instalacoes-hidraulicas','seguranca-contra-incendio','manutencao-preventiva','construcao-civil']) {
+	const route = '/areas-de-atuacao/'+slug+'/';
+	const bytes = await fetchLocal(origin+route);
+	const doc = load(bytes);
+	if(doc('main section').length < 4 || !doc('main h1').length || doc('#wpadminbar, body.logged-in').length) throw Error('Página incompleta: '+route);
+	routes.set(route,bytes);
+}
 if (/id="wpadminbar"|class="[^"]*logged-in/.test(page.toString())) throw Error('Sessão autenticada na captura');
 
 // 2. Regras de mídia a partir do manifesto do devHenriques.
@@ -61,9 +69,9 @@ const summaries = [
 ];
 const notice = "let timer; document.addEventListener('click', event => { if (!event.target.closest('[data-preview-unavailable]')) return; event.preventDefault(); const note = document.getElementById('preview-note'); note.style.display = 'block'; clearTimeout(timer); timer = setTimeout(() => note.style.display = 'none', 3500); });";
 
-async function build(variant) {
+async function build(variant, route, captured) {
 	const isPrivate = variant === 'private';
-	const $ = load(page.toString());
+	const $ = load(captured.toString());
 	const assets = new Map();
 
 	function capture(raw, kind) {
@@ -106,7 +114,7 @@ async function build(variant) {
 
 	// Blog: três cards demonstrativos.
 	const cards = $('.k7-blog article');
-	if (cards.length !== summaries.length) throw Error('Revise a seleção de artigos demonstrativos.');
+	if (route==='/' && cards.length !== summaries.length) throw Error('Revise a seleção de artigos demonstrativos.');
 	cards.each((i, e) => {
 		const card = $(e);
 		const title = card.find('.k7-card__title a');
@@ -151,9 +159,15 @@ async function build(variant) {
 		}));
 	});
 	$('a[href]').each((_, e) => {
-		const href = $(e).attr('href'), url = new URL(href, origin);
+		const href = $(e).attr('href'), url = new URL(href, origin+route);
 		if (url.origin !== origin) return;
 		if (href === '#') return; // "Voltar ao topo" (funciona sem JS).
+		if(url.pathname==='/areas-de-atuacao/' && !url.search){$(e).attr('href','/#areas-de-atuacao');return;}
+		if(!url.search && (url.pathname==='/' || (isPrivate && routes.has(url.pathname)))) {
+			if(!url.hash || url.pathname!==route || $('[id]').toArray().some(x=>x.attribs.id===url.hash.slice(1))){
+				$(e).attr('href',(url.pathname===route && url.hash?'':url.pathname)+url.hash);return;
+			}
+		}
 		if (url.pathname === '/' && !url.search && (!url.hash || $('[id]').toArray().some(x => x.attribs.id === url.hash.slice(1)))) {
 			$(e).attr('href', url.hash || '/');
 			return;
@@ -174,7 +188,7 @@ async function build(variant) {
 		if (/\.(js|css)$/.test(target) && forbidden.test(bytes.toString())) throw Error('Referência local em ' + target);
 		files.set(target, bytes);
 	}
-	files.set('/index.html', Buffer.from(html));
+	files.set(route+'index.html', Buffer.from(html));
 	files.set('/robots.txt', Buffer.from('User-agent: *\nDisallow: /\n'));
 	files.set('/assets/notice.js', Buffer.from(notice));
 	if (isPrivate) {
@@ -188,7 +202,15 @@ async function build(variant) {
 
 // 3. Monta todas as variantes pedidas a partir da mesma captura.
 const built = new Map();
-for (const variant of variants) built.set(variant, await build(variant));
+for (const variant of variants) {
+	const files=new Map();
+	for(const [route,captured] of routes){
+		if(variant==='public' && route!=='/') continue; // Conteúdo interno exclusivo da homologação.
+		for(const [name,data] of await build(variant,route,captured)) files.set(name,data);
+	}
+	built.set(variant,files);
+}
+for(const [route,captured] of routes) if(!captured.equals(await fetchLocal(origin+route))) throw Error('Origem mudou: '+route);
 if (before !== stamp() || sha(page) !== sha(await fetchLocal(origin + '/'))) throw Error('Origem mudou durante a captura');
 
 // 4. Escreve em pasta temporária, verifica e só então substitui (a anterior vira .previous-*).
