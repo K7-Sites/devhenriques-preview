@@ -22,7 +22,7 @@ import { verifyVariant } from './verify.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const source = path.resolve(args.find(a => !a.startsWith('--')) || path.join(root, '../devHenriques'));
-const variants = args.includes('--all') ? ['public', 'private'] : args.includes('--private') ? ['private'] : ['public'];
+const variants = ['private']; // O repositório privado entrega somente a apresentação integral.
 const theme = path.join(source, 'wp-content/themes/k7-institutional/assets');
 const origin = 'http://devhenriques.test';
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -227,7 +227,7 @@ for (const [variant, files] of built) {
 		fs.rmSync(next, { recursive: true, force: true });
 		throw Error(`Verificação da variante ${variant} falhou:\n- ` + problems.join('\n- '));
 	}
-	const output = path.join(root, variant === 'private' ? 'private-review' : 'public');
+	const output = path.join(root, 'public');
 	const digest = sha([...files].map(([n, d]) => n + ':' + sha(d)).join('\n'));
 	const previous = fs.existsSync(output) ? fs.readdirSync(output, { recursive: true }).length : 0;
 	const unchanged = fs.existsSync(output) && sha(listDigest(output)) === sha(listDigest(next));

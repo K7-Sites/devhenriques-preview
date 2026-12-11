@@ -5,10 +5,10 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 const root=path.dirname(fileURLToPath(import.meta.url));
-const output=process.argv.includes('--private')?'private-review':'public';
+const output='public';
 {
   const {verifyVariant,verifyRepository}=await import('./verify.mjs');
-  const problems=[...verifyVariant(path.join(root,output),output==='public'?'public':'private'),...verifyRepository()];
+  const problems=[...verifyVariant(path.join(root,output),'private'),...verifyRepository()];
   if(problems.length){console.error('verify.mjs reprovou '+output+':\n- '+problems.join('\n- '));process.exit(1);}
 }
 const evidence=path.join(root,'evidence');
@@ -52,7 +52,7 @@ try {
    await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
    await page.waitForTimeout(2100);
    await page.screenshot({fullPage:true,path:path.join(evidence,site+'-'+output+'-full-'+width+'.png')});
-   if(site==='preview' && output==='private-review'){
+   if(site==='preview'){
      const nums=page.locator('[data-counter]');
      assert.equal(await nums.count(),5);
      assert(await nums.evaluateAll(nodes=>nodes.every(n=>Number(n.textContent.replace(/\./g,''))===Number(n.dataset.counter))));
@@ -75,7 +75,7 @@ try {
     assert.equal(await page.locator('.k7-indicators__item').count(),4);
     assert.equal(await page.locator('.k7-projects__logo,.k7-safety__refs-grid li').count(),8);
     // Marcas restritas: imagens só na variante privada; nunca data-local-preview.
-    assert.equal(await page.locator('.k7-projects img,.k7-safety__refs img').count(),output==='private-review'?8:0);
+    assert.equal(await page.locator('.k7-projects img,.k7-safety__refs img').count(),8);
     assert.equal(await page.locator('[data-local-preview]').count(),0);
     // Botões flutuantes (etapas 07.15 e 07.15.1).
     const top=page.locator('[data-floating-top]'), wa=page.locator('.k7-floating__whatsapp');
