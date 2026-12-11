@@ -3,7 +3,6 @@
   "buildCommand": "",
   "installCommand": "",
   "outputDirectory": "public",
-  "ignoreCommand": "exit 0",
   "headers": [
     {
       "source": "/(.*)",
