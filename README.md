@@ -6,10 +6,16 @@ Exportação estática das páginas do WordPress local do devHenriques (pasta ir
 
 | Variante | Pasta | Git | Conteúdo |
 |---|---|---|---|
-| Pública | `public/` | versionada | Só mídias `autorizada` do manifesto e o logotipo da empresa; conteúdo marcado como restrito (`data-local-preview`) removido. Na faixa de referências fica só a ABNT |
+| Pública | `public/` | versionada | Só mídias `autorizada` do manifesto, o logotipo da empresa e as mídias de `preview-permissions.json`; o restante do conteúdo restrito (`data-local-preview`) é removido |
 | Privada | `private-review/` | **fora do Git** (`.gitignore` e `.vercelignore`) | Também as marcas com `presentationPermissions.privateClientReview = permitted` (recriações de CREA-SP, Enel e Corpo de Bombeiros) e o favicon provisório de `private-static/` |
 
 Páginas: Home, Áreas de atuação, os seis serviços, Contato, Blog e os quatro artigos (lista em `ROUTES`, `verify.mjs`). Obras realizadas fica fora (na base local só há registros de TESTE). Links para páginas não exportadas mostram o aviso "Página interna disponível na versão definitiva".
+
+## Autorizações específicas da prévia
+
+`preview-permissions.json` registra mídias liberadas **só para esta prévia** (repositório público e endereço sem login), sem alterar o manifesto do devHenriques nem a publicação definitiva no WordPress.
+
+- **2026-12-16:** o responsável autorizou expressamente os arquivos atuais de CREA-SP, Enel e Corpo de Bombeiros (recriações, `temporaria-bloqueada` no manifesto) na faixa "Referências técnicas e institucionais", junto da ABNT, nesta ordem. No site definitivo eles seguem bloqueados até os arquivos oficiais.
 
 ## Fluxo
 

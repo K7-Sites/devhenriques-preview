@@ -13,7 +13,8 @@
 //   gera bytes idênticos. Árvore suja interrompe, salvo --allow-dirty.
 // - Mídia: a pública só leva imagens "autorizada" (manifesto) e o logotipo da empresa; a
 //   privada também leva as marcas com presentationPermissions.privateClientReview = permitted.
-// - Conteúdo restrito ([data-local-preview]) sai da pública e fica só na privada.
+// - Conteúdo restrito ([data-local-preview]) sai da pública e fica só na privada, exceto as
+//   mídias com autorização expressa para esta prévia (preview-permissions.json, publicPreview).
 // - Obras realizadas fica fora das duas (na base local só há registros de TESTE).
 // - Toda saída passa por verify.mjs antes de substituir a anterior (que vira .previous-*).
 import { load } from 'cheerio';
@@ -22,7 +23,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { verifyVariant, ROUTES } from './verify.mjs';
+import { verifyVariant, ROUTES, publicPreviewFiles } from './verify.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -61,7 +62,8 @@ for (const route of ROUTES) {
 const media = JSON.parse(fs.readFileSync(path.join(source, 'scripts/media/manifest.json'))).assets;
 const approved = new Set(media.filter(m => m.status === 'autorizada').map(m => m.filename));
 const privatePermitted = new Set(media.filter(m => m.presentationPermissions?.privateClientReview === 'permitted').map(m => m.filename));
-const brand = ['logo-henriques-marques-header.png', 'logo-henriques-marques-rodape.png'];
+const publicPreview = publicPreviewFiles();
+const brand =['logo-henriques-marques-header.png', 'logo-henriques-marques-rodape.png'];
 const forbidden = /devhenriques\.test|localhost|127\.0\.0\.1|\/wp-admin\b|wp-json|\/wp-content\/|wpnonce|data-local-preview|\[TESTE\]|[a-z]:\\|wp-config\.php|obras-realizadas/i;
 const dist = '/wp-content/themes/k7-institutional/assets/dist/';
 const viteManifest = JSON.parse(fs.readFileSync(manifestFile));
@@ -79,7 +81,7 @@ async function build(variant, route, captured) {
 		if (url.origin !== origin || !/^[\w.-]+$/.test(name)) throw Error('Recurso inesperado: ' + raw);
 		if (kind === 'images') {
 			const original = name.replace(/-\d+x\d+(?=\.)/, '');
-			const allowed = approved.has(original) || brand.includes(original) || (isPrivate && privatePermitted.has(original));
+			const allowed = approved.has(original) || brand.includes(original) || publicPreview.has(original) || (isPrivate && privatePermitted.has(original));
 			if (!url.pathname.startsWith('/wp-content/uploads/') || !allowed) throw Error(`Mídia sem autorização para a variante ${variant}: ${name} (${route})`);
 		}
 		const target = '/assets/' + kind + '/' + name;
@@ -88,9 +90,10 @@ async function build(variant, route, captured) {
 		return target;
 	}
 
-	// Conteúdo restrito (marcado com data-local-preview no WordPress local): só na privada.
-	if (isPrivate) $('[data-local-preview]').removeAttr('data-local-preview');
-	else $('[data-local-preview]').remove();
+	// Conteúdo restrito (marcado com data-local-preview no WordPress local): só na privada,
+	// salvo quando todas as imagens do elemento estão em preview-permissions.json (publicPreview).
+	const previewAllowed = e => { const imgs = $(e).find('img').toArray(); return imgs.length > 0 && imgs.every(i => publicPreview.has(path.posix.basename(new URL($(i).attr('src'), origin).pathname).replace(/-\d+x\d+(?=\.)/, ''))); };
+	$('[data-local-preview]').each((_, e) => { if (isPrivate || previewAllowed(e)) $(e).removeAttr('data-local-preview'); else $(e).remove(); });
 
 	// Obras realizadas: fora da apresentação (itens de menu/rodapé e qualquer outro link).
 	$('li').filter((_, e) => $(e).children('a').toArray().some(a => /\/obras-realizadas\//.test($(a).attr('href') || ''))).remove();

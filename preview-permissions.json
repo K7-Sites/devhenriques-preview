@@ -1,0 +1,16 @@
+{
+	"description": "Autorizações de mídia válidas só para esta prévia estática (repositório público e endereço da homologação sem login). Não alteram o manifesto do devHenriques nem liberam a publicação definitiva no WordPress, que segue as permissões registradas lá.",
+	"publicPreview": [
+		{
+			"authorizedOn": "2026-12-16",
+			"authorizedBy": "responsável do projeto (K7 Sites), autorização expressa",
+			"scope": "Faixa \"Referências técnicas e institucionais\" da Home da prévia devhenriques-preview: inclusão no repositório público K7-Sites/devhenriques-preview e deploy na homologação existente, acessível sem login",
+			"productionStatus": "Sem efeito no site definitivo: no manifesto do devHenriques os arquivos seguem temporaria-bloqueada, publicProduction blocked",
+			"files": [
+				"hm-ref-institucional-crea-sp.webp",
+				"hm-ref-institucional-enel.webp",
+				"hm-ref-institucional-corpo-de-bombeiros.webp"
+			]
+		}
+	]
+}

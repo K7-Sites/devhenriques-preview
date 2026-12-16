@@ -23,6 +23,13 @@ const localRefs = /devhenriques\.test|localhost|127\.0\.0\.1|\/wp-admin\b|wp-jso
 const secrets = /_vercel_share|x-vercel-protection-bypass|VERCEL_(OIDC_TOKEN|TOKEN|ORG_ID|PROJECT_ID)|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{24,}|DB_PASSWORD|AUTH_KEY|SECURE_AUTH_SALT/;
 const brand = ['logo-henriques-marques-header.png', 'logo-henriques-marques-rodape.png'];
 
+/** Arquivos com autorização expressa para a prévia pública (preview-permissions.json). */
+export function publicPreviewFiles() {
+	const file = path.join(root, 'preview-permissions.json');
+	if (!fs.existsSync(file)) return new Set();
+	return new Set(JSON.parse(fs.readFileSync(file, 'utf8')).publicPreview.flatMap(p => p.files));
+}
+
 function files(dir) {
 	return fs.readdirSync(dir, { recursive: true }).map(String)
 		.filter(f => fs.statSync(path.join(dir, f)).isFile())
@@ -46,10 +53,11 @@ export function verifyVariant(dir, variant, source = path.join(root, '../devHenr
 	const media = JSON.parse(fs.readFileSync(path.join(source, 'scripts/media/manifest.json'))).assets;
 	const approved = new Set(media.filter(m => m.status === 'autorizada').map(m => m.filename));
 	const privatePermitted = new Set(media.filter(m => m.presentationPermissions?.privateClientReview === 'permitted').map(m => m.filename));
-	const restricted = [...privatePermitted].filter(n => !approved.has(n));
+	const publicPreview = publicPreviewFiles();
+	const restricted = [...privatePermitted].filter(n => !approved.has(n) && !publicPreview.has(n));
 	const imageAllowed = name => {
 		const original = name.replace(/-\d+x\d+(?=\.)/, '');
-		return approved.has(original) || brand.includes(original) || (isPrivate && privatePermitted.has(original));
+		return approved.has(original) || brand.includes(original) || publicPreview.has(original) || (isPrivate && privatePermitted.has(original));
 	};
 
 	// Arquivos: páginas esperadas, extensões, nomes sensíveis, conteúdo.
@@ -113,14 +121,13 @@ export function verifyVariant(dir, variant, source = path.join(root, '../devHenr
 	if (home('.k7-brands__list--copy[aria-hidden="true"]').length !== 1) fail('Home: cópia da faixa de marcas sem aria-hidden');
 	if (home('.k7-blog article').length !== 3) fail('Home: esperava 3 cards no Blog, há ' + home('.k7-blog article').length);
 	if (!home('[data-reveal]').length) fail('Home: animações (data-reveal) ausentes');
-	const refsCards = home('.k7-refs-band__card').length;
+	// Faixa de referências: as 4 nas duas variantes (CREA-SP, Enel e Corpo de Bombeiros na
+	// pública por autorização expressa da prévia, preview-permissions.json), nesta ordem.
+	const refsNames = home('.k7-refs-band__card .k7-refs-band__name').toArray().map(e => home(e).text().trim()).join(' | ');
+	if (refsNames !== 'CREA-SP | Enel | Corpo de Bombeiros | ABNT' || home('.k7-refs-band__card img').length !== 4) fail(`Faixa de referências: esperava CREA-SP, Enel, Corpo de Bombeiros e ABNT com logotipo; há "${refsNames}"`);
 	if (isPrivate) {
-		if (refsCards !== 4 || home('.k7-refs-band__card img').length !== 4) fail('Privada: esperava 4 referências com logotipo, há ' + refsCards);
 		if (!list.includes('/favicon.ico')) fail('Privada: favicon ausente');
-	} else {
-		if (refsCards !== 1) fail('Pública: esperava só a ABNT na faixa de referências, há ' + refsCards);
-		if (list.includes('/favicon.ico')) fail('Pública: favicon provisório presente');
-	}
+	} else if (list.includes('/favicon.ico')) fail('Pública: favicon provisório presente');
 
 	// Blog e artigos.
 	const blog = load(fs.readFileSync(path.join(dir, 'blog/index.html'), 'utf8'));
