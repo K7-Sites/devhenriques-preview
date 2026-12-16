@@ -1,7 +1,23 @@
-# Homologação privada de Henriques Marques
+# Homologação de Henriques Marques (estático)
 
-Este repositório privado entrega uma única apresentação completa em `public/`. Inclui a Home e seis serviços sob `/areas-de-atuacao/`. O nome da pasta é uma convenção da hospedagem. O acesso aos arquivos, inclusive imagens e URLs alternativas, deve ser protegido antes de publicar.
+Exportação estática das páginas do WordPress local do devHenriques (pasta irmã), usada para a homologação com o cliente. O devHenriques é só fonte de leitura.
 
-Com o WordPress local ativo na pasta irmã devHenriques, instale as dependências com `npm ci`. Execute `npm run export`, `npm run verify` e `npm run check`. Para revisão local, sirva `public/` por HTTP. Confira no GitHub que o repositório continua privado antes de fazer commit e push na main. Capturas, cópias anteriores e credenciais ficam fora do Git.
+**O repositório no GitHub é público.** Por isso há duas variantes:
 
-A integração da Vercel permanece com builds por push suspensos pela ADR-076. Em hospedagem compatível, sirva somente `public/`, mantenha noindex e teste a Home, os seis slugs, o acesso por convite e a recusa anônima para HTML e mídia. Links de convite são entregues separadamente e não são versionados.
+| Variante | Pasta | Git | Conteúdo |
+|---|---|---|---|
+| Pública | `public/` | versionada | Só mídias `autorizada` do manifesto e o logotipo da empresa; conteúdo marcado como restrito (`data-local-preview`) removido. Na faixa de referências fica só a ABNT |
+| Privada | `private-review/` | **fora do Git** (`.gitignore` e `.vercelignore`) | Também as marcas com `presentationPermissions.privateClientReview = permitted` (recriações de CREA-SP, Enel e Corpo de Bombeiros) e o favicon provisório de `private-static/` |
+
+Páginas: Home, Áreas de atuação, os seis serviços, Contato, Blog e os quatro artigos (lista em `ROUTES`, `verify.mjs`). Obras realizadas fica fora (na base local só há registros de TESTE). Links para páginas não exportadas mostram o aviso "Página interna disponível na versão definitiva".
+
+## Fluxo
+
+1. Com o WordPress local ativo e o tema compilado: `npm ci`.
+2. `npm run export`: exporta as duas variantes da mesma captura. Exige o devHenriques **sem alterações não commitadas**. `node export.mjs --all --allow-dirty` serve só para conferência local: o relatório marca a origem como não reprodutível, e essa saída não deve ser versionada nem publicada.
+3. `npm run verify` (as duas variantes) e `npm run check` (navegador: 14 páginas × 390, 768 e 1440 px, comparadas ao WordPress; capturas em `evidence/`).
+4. Antes de qualquer push: confirmar a visibilidade do repositório e a integração com a Vercel (abaixo).
+
+## Vercel
+
+O `vercel.json` publica `public/` com `X-Robots-Tag: noindex`. **Desde o commit `0d00d03` não há `ignoreCommand`: todo push na `main` gera deployment na Vercel.** Push só com autorização do responsável. A variante privada nunca vai ao Git; publicá-la exige a CLI, a partir de uma pasta temporária fora do repositório, com a proteção da Vercel ativa. Links de convite, tokens e `.env.local` nunca são versionados.

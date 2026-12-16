@@ -3,7 +3,7 @@
 // Uso: node verify.mjs <pasta> <public|private> [caminho-do-devHenriques]
 //   Sai com código 1 e lista os problemas se algo falhar.
 //   Exemplos: node verify.mjs public public
-//             node verify.mjs ../pasta-de-deploy/public private
+//             node verify.mjs private-review private
 import { load } from 'cheerio';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,9 +11,15 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+
+/** Páginas da apresentação (Obras realizadas fica fora: só há registros de TESTE na base local). */
+export const SERVICES = ['projetos-de-engenharia', 'instalacoes-eletricas', 'instalacoes-hidraulicas', 'seguranca-contra-incendio', 'manutencao-preventiva', 'construcao-civil'];
+export const ARTICLES = ['a-importancia-da-manutencao-preventiva-na-eletrica-dos-condominios', 'como-instalar-carregadores-para-carros-eletricos-no-seu-condominio', 'centro-de-medicao-quando-reformar', 'avcb-em-sao-paulo-como-renovar'];
+export const ROUTES = ['/', '/areas-de-atuacao/', ...SERVICES.map(s => `/areas-de-atuacao/${s}/`), '/contato/', '/blog/', ...ARTICLES.map(a => `/${a}/`)];
+
 const allowedExt = new Set(['.html', '.css', '.js', '.woff2', '.webp', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.txt']);
 const textExt = new Set(['.html', '.css', '.js', '.txt', '.svg']);
-const localRefs = /devhenriques\.test|localhost|127\.0\.0\.1|\/wp-admin\b|wp-json|\/wp-content\/|wpnonce|data-local-preview|\[TESTE\]|[a-z]:\\|wp-config\.php/i;
+const localRefs = /devhenriques\.test|localhost|127\.0\.0\.1|\/wp-admin\b|wp-json|\/wp-content\/|wpnonce|data-local-preview|\[TESTE\]|[a-z]:\\|wp-config\.php|obras-realizadas/i;
 const secrets = /_vercel_share|x-vercel-protection-bypass|VERCEL_(OIDC_TOKEN|TOKEN|ORG_ID|PROJECT_ID)|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{24,}|DB_PASSWORD|AUTH_KEY|SECURE_AUTH_SALT/;
 const brand = ['logo-henriques-marques-header.png', 'logo-henriques-marques-rodape.png'];
 
@@ -35,86 +41,94 @@ export function verifyVariant(dir, variant, source = path.join(root, '../devHenr
 	const fail = msg => problems.push(msg);
 	const isPrivate = variant === 'private';
 	if (!['public', 'private'].includes(variant)) return ['Variante desconhecida: ' + variant];
-	if (!fs.existsSync(path.join(dir, 'index.html'))) return ['index.html ausente em ' + dir];
 
 	// Regras de mídia.
 	const media = JSON.parse(fs.readFileSync(path.join(source, 'scripts/media/manifest.json'))).assets;
 	const approved = new Set(media.filter(m => m.status === 'autorizada').map(m => m.filename));
 	const privatePermitted = new Set(media.filter(m => m.presentationPermissions?.privateClientReview === 'permitted').map(m => m.filename));
+	const restricted = [...privatePermitted].filter(n => !approved.has(n));
 	const imageAllowed = name => {
 		const original = name.replace(/-\d+x\d+(?=\.)/, '');
 		return approved.has(original) || brand.includes(original) || (isPrivate && privatePermitted.has(original));
 	};
 
-	// Arquivos: extensões, nomes sensíveis, conteúdo.
+	// Arquivos: páginas esperadas, extensões, nomes sensíveis, conteúdo.
 	const list = files(dir);
+	for (const route of ROUTES) if (!list.includes(route + 'index.html')) fail('Página ausente: ' + route);
 	for (const f of list) {
 		const ext = path.extname(f).toLowerCase();
 		const base = path.posix.basename(f);
 		if (!allowedExt.has(ext)) fail('Extensão não permitida: ' + f);
 		if (/^\.env|^\.vercel|\.sql$|\.zip$|\.log$|\.map$/i.test(base) || f.includes('/.vercel/')) fail('Arquivo sensível: ' + f);
+		if (f.endsWith('.html') && !ROUTES.includes(f.replace(/index\.html$/, ''))) fail('Página fora da lista: ' + f);
 		if (f.startsWith('/assets/images/') && !imageAllowed(base)) fail(`Imagem não autorizada para a variante ${variant}: ${base}`);
 		if (textExt.has(ext)) {
 			const text = fs.readFileSync(path.join(dir, f), 'utf8');
 			if (localRefs.test(text)) fail('Referência local/teste em ' + f + ': ' + text.match(localRefs)[0]);
 			if (secrets.test(text)) fail('Possível segredo em ' + f + ': ' + text.match(secrets)[0].slice(0, 12) + '…');
+			if (!isPrivate) for (const name of restricted) if (text.includes(name.replace(/\.\w+$/, ''))) fail('Pública: referência a mídia restrita ' + name + ' em ' + f);
 		}
 	}
 
-	// HTML.
-	const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-	const $ = load(html);
+	// HTML de cada página.
 	const refs = new Set();
-	for(const pagePath of list.filter(f=>f.endsWith('.html'))){
-	const doc=load(fs.readFileSync(path.join(dir,pagePath),'utf8'));
-	if(doc('form').length || doc('meta[name=robots]').attr('content')!=='noindex, nofollow, noarchive') fail('Página insegura: '+pagePath);
-	doc('[src],[href],[srcset]').each((_, e) => {
-		for (const attr of ['src', 'href']) { const v = $(e).attr(attr); if (v && v.startsWith('/') && v !== '/') refs.add(v.split(/[?#]/)[0]); }
-		const s = $(e).attr('srcset');
-		if (s) for (const piece of s.split(',')) { const u = piece.trim().split(/\s+/)[0]; if (u.startsWith('/')) refs.add(u); }
-	});
+	for (const pagePath of list.filter(f => f.endsWith('.html'))) {
+		const $ = load(fs.readFileSync(path.join(dir, pagePath), 'utf8'));
+		const where = ' (' + pagePath + ')';
+		if ($('meta[name=robots]').attr('content') !== 'noindex, nofollow, noarchive') fail('meta robots diferente de noindex, nofollow, noarchive' + where);
+		if ($('form').length) fail('Formulário no estático' + where);
+		if (/\bTESTE\b/.test($('body').text())) fail('Texto "TESTE" visível' + where);
+		if ($('main h1').length !== 1) fail('Esperava um H1' + where);
+		if (!$('#k7-institutional-js-module').length || !$('link#k7-institutional-css-css, link#k7-institutional-css').length) fail('CSS/JS do tema ausentes' + where);
+		if ($('.k7-floating').length !== 1 || !$('[data-floating-top]').length) fail('Botão "voltar ao topo" ausente' + where);
+		const wa = $('a.k7-floating__whatsapp');
+		if (wa.length !== 1 || !/^https:\/\/wa\.me\/\d+/.test(wa.attr('href') || '')) fail('WhatsApp flutuante ausente ou inválido' + where);
+		$('a[href]').each((_, e) => {
+			const href = $(e).attr('href');
+			if (/^(https?:|mailto:|tel:|#)/.test(href)) return;
+			if (!href.startsWith('/')) fail('Link relativo inesperado: ' + href + where);
+		});
+		$('[src],[href],[srcset]').each((_, e) => {
+			for (const attr of ['src', 'href']) { const v = $(e).attr(attr); if (v && v.startsWith('/') && v !== '/') refs.add(v.split(/[?#]/)[0]); }
+			const s = $(e).attr('srcset');
+			if (s) for (const piece of s.split(',')) { const u = piece.trim().split(/\s+/)[0]; if (u.startsWith('/')) refs.add(u); }
+		});
+		for (const m of $.html().matchAll(/url\((['"]?)(\/assets\/[^)'"]+)\1\)/g)) refs.add(m[2]);
 	}
-	for(const r of [...refs]) if(r.endsWith('/')) refs.add(r+'index.html');
-	for (const m of html.matchAll(/url\((['"]?)(\/assets\/[^)'"]+)\1\)/g)) refs.add(m[2]);
+	for (const r of [...refs]) if (r.endsWith('/')) refs.add(r + 'index.html');
 	for (const css of list.filter(f => f.endsWith('.css'))) {
 		for (const m of fs.readFileSync(path.join(dir, css), 'utf8').matchAll(/url\((['"]?)(\/assets\/[^)'"]+)\1\)/g)) refs.add(m[2]);
 	}
 	for (const js of list.filter(f => f.endsWith('.js'))) {
 		for (const m of fs.readFileSync(path.join(dir, js), 'utf8').matchAll(/["'`]\.\/([\w.-]+\.js)["'`]/g)) refs.add('/assets/js/' + m[1]);
 	}
-	for (const r of refs) if (!list.includes(r) && !(r.endsWith('/') && list.includes(r+'index.html'))) fail('Recurso referenciado e ausente: ' + r);
+	for (const r of refs) if (!r.endsWith('/') && !list.includes(r)) fail('Recurso referenciado e ausente: ' + r);
 	const expectedRoot = new Set(['/index.html', '/robots.txt', '/assets/notice.js', '/favicon.ico']);
 	for (const f of list) if (!refs.has(f) && !expectedRoot.has(f)) fail('Arquivo órfão (não referenciado): ' + f);
+	if (!fs.existsSync(path.join(dir, 'robots.txt')) || !/Disallow: \//.test(fs.readFileSync(path.join(dir, 'robots.txt'), 'utf8'))) fail('robots.txt sem Disallow: /');
 
-	if ($('meta[name=robots]').attr('content') !== 'noindex, nofollow, noarchive') fail('meta robots diferente de noindex, nofollow, noarchive');
-	if (!/Disallow: \//.test(fs.readFileSync(path.join(dir, 'robots.txt'), 'utf8'))) fail('robots.txt sem Disallow: /');
-	if (/\bTESTE\b/.test($('body').text())) fail('Texto "TESTE" visível');
-	if ($('form').length) fail('Formulário no estático');
-
-	// Componentes preservados nas duas variantes.
-	if ($('.k7-blog article').length !== 3) fail('Blog: esperava 3 cards, há ' + $('.k7-blog article').length);
-	if ($('.k7-projects__logo, .k7-safety__refs-grid li').length !== 8) fail('Esperava 8 espaços de marcas, há ' + $('.k7-projects__logo, .k7-safety__refs-grid li').length);
-	if ($('.k7-floating').length !== 1 || !$('[data-floating-top]').length) fail('Botão "voltar ao topo" ausente');
-	const wa = $('.k7-floating__whatsapp');
-	if (wa.length !== 1) fail('Botão flutuante do WhatsApp ausente');
-	else if (wa.is('a') ? !/^https:\/\/wa\.me\/\d+/.test(wa.attr('href') || '') : wa.attr('href') !== undefined) fail('WhatsApp flutuante: link inválido');
-	if ($('a[href*="wa.me"]').length && !$('a.k7-floating__whatsapp').length && !$('a[data-cta-destination=whatsapp]').length) fail('Link de WhatsApp inesperado');
-	if (!$('[data-reveal]').length) fail('Animações (data-reveal) ausentes');
-	if (!$('#k7-institutional-js-module').length || !$('link#k7-institutional-css-css, link#k7-institutional-css').length) fail('CSS/JS do tema ausentes');
-
-	const logoImgs = $('.k7-projects img, .k7-safety__refs img').length;
-	const counters = $('[data-counter]').length;
+	// Componentes da Home.
+	const home = load(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'));
+	if (home('.k7-brands__list:not(.k7-brands__list--copy) li').length !== 18) fail('Home: faixa de marcas sem as 18 marcas');
+	if (home('.k7-brands__list--copy[aria-hidden="true"]').length !== 1) fail('Home: cópia da faixa de marcas sem aria-hidden');
+	if (home('.k7-blog article').length !== 3) fail('Home: esperava 3 cards no Blog, há ' + home('.k7-blog article').length);
+	if (!home('[data-reveal]').length) fail('Home: animações (data-reveal) ausentes');
+	const refsCards = home('.k7-refs-band__card').length;
 	if (isPrivate) {
-		if (logoImgs !== 8) fail('Privada: esperava 8 logotipos com imagem, há ' + logoImgs);
-		if (counters !== 5) fail('Privada: esperava 5 contadores, há ' + counters);
+		if (refsCards !== 4 || home('.k7-refs-band__card img').length !== 4) fail('Privada: esperava 4 referências com logotipo, há ' + refsCards);
 		if (!list.includes('/favicon.ico')) fail('Privada: favicon ausente');
-		if ($('.k7-projects__eyebrow, .k7-safety__refs-title').filter((_, e) => /Marcas e vínculos provisórios/.test($(e).text())).length !== 2) fail('Privada: aviso de marcas e vínculos provisórios ausente');
 	} else {
-		if (logoImgs !== 0) fail('Pública: logotipos restritos presentes (' + logoImgs + ')');
-		if (counters !== 0) fail('Pública: contadores com valores demonstrativos presentes (' + counters + ')');
+		if (refsCards !== 1) fail('Pública: esperava só a ABNT na faixa de referências, há ' + refsCards);
 		if (list.includes('/favicon.ico')) fail('Pública: favicon provisório presente');
-		if (/Dados provisórios/.test(html)) fail('Pública: "Dados provisórios" presente');
-		for (const [name] of privatePermitted.entries()) if (html.includes(name.replace(/\.\w+$/, ''))) fail('Pública: referência a marca restrita ' + name);
+	}
+
+	// Blog e artigos.
+	const blog = load(fs.readFileSync(path.join(dir, 'blog/index.html'), 'utf8'));
+	if (blog('.k7-card--post').length !== ARTICLES.length) fail('Blog: esperava ' + ARTICLES.length + ' artigos');
+	for (const article of ARTICLES) {
+		const $ = load(fs.readFileSync(path.join(dir, article, 'index.html'), 'utf8'));
+		if (!$('.k7-post-cover img').length) fail('Artigo sem capa: ' + article);
+		if ($('.k7-related--post .k7-card--post').length !== 3) fail('Artigo sem os 3 "Outros artigos": ' + article);
 	}
 	return problems;
 }

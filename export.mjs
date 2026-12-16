@@ -1,15 +1,20 @@
-// Exporta a Home do WordPress local para as variantes pública (public/) e privada (private-review/).
+// Exporta páginas do WordPress local para as variantes pública (public/) e privada (private-review/).
 //
-// Uso: node export.mjs [caminho-do-devHenriques] [--private | --all]
-//   (sem flag)  variante pública
-//   --private   variante privada
-//   --all       as duas, a partir da MESMA captura do HTML
+// Uso: node export.mjs [caminho-do-devHenriques] [--public | --private | --all] [--allow-dirty]
+//   --all (padrão)  as duas variantes, a partir da MESMA captura do HTML
+//   --public        só public/ (versionada no Git; o repositório GitHub é público)
+//   --private       só private-review/ (fora do Git; mídias restritas para a revisão do cliente)
+//   --allow-dirty   aceita alterações não commitadas no devHenriques (rascunho de conferência):
+//                   o relatório marca a origem como não reprodutível. Não versione nem publique
+//                   uma exportação assim; refaça a partir de um commit.
 //
 // Garantias:
 // - Reprodutível: a mesma origem (commit do devHenriques sem alterações + build do tema)
-//   gera bytes idênticos. Árvore suja na origem interrompe a exportação.
+//   gera bytes idênticos. Árvore suja interrompe, salvo --allow-dirty.
 // - Mídia: a pública só leva imagens "autorizada" (manifesto) e o logotipo da empresa; a
 //   privada também leva as marcas com presentationPermissions.privateClientReview = permitted.
+// - Conteúdo restrito ([data-local-preview]) sai da pública e fica só na privada.
+// - Obras realizadas fica fora das duas (na base local só há registros de TESTE).
 // - Toda saída passa por verify.mjs antes de substituir a anterior (que vira .previous-*).
 import { load } from 'cheerio';
 import fs from 'node:fs';
@@ -17,21 +22,24 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { verifyVariant } from './verify.mjs';
+import { verifyVariant, ROUTES } from './verify.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const source = path.resolve(args.find(a => !a.startsWith('--')) || path.join(root, '../devHenriques'));
-const variants = ['private']; // O repositório privado entrega somente a apresentação integral.
+const allowDirty = args.includes('--allow-dirty');
+const variants = args.includes('--public') ? ['public'] : args.includes('--private') ? ['private'] : ['public', 'private'];
+const outputs = { public: 'public', private: 'private-review' };
 const theme = path.join(source, 'wp-content/themes/k7-institutional/assets');
 const origin = 'http://devhenriques.test';
 const sha = data => createHash('sha256').update(data).digest('hex');
 const git = (...a) => execFileSync('git', ['--no-optional-locks', '-C', source, ...a]).toString();
 
 // 1. Origem limpa e estável.
-if (git('status', '--porcelain').trim()) throw Error('devHenriques com alterações não commitadas: exporte só a partir de um commit.');
+const dirty = git('status', '--porcelain').trim() !== '';
+if (dirty && !allowDirty) throw Error('devHenriques com alterações não commitadas: exporte a partir de um commit (ou use --allow-dirty só para conferência local).');
 const manifestFile = path.join(theme, 'dist/.vite/manifest.json');
-const stamp = () => sha(git('rev-parse', 'HEAD') + fs.readFileSync(manifestFile));
+const stamp = () => sha(git('rev-parse', 'HEAD') + (dirty ? git('diff', 'HEAD') : '') + fs.readFileSync(manifestFile));
 const before = stamp();
 
 async function fetchLocal(url) {
@@ -41,32 +49,23 @@ async function fetchLocal(url) {
 	return Buffer.from(await response.arrayBuffer());
 }
 
-const page = await fetchLocal(origin + '/');
-const routes = new Map([['/',page]]);
-for (const slug of ['projetos-de-engenharia','instalacoes-eletricas','instalacoes-hidraulicas','seguranca-contra-incendio','manutencao-preventiva','construcao-civil']) {
-	const route = '/areas-de-atuacao/'+slug+'/';
-	const bytes = await fetchLocal(origin+route);
+const routes = new Map();
+for (const route of ROUTES) {
+	const bytes = await fetchLocal(origin + route);
 	const doc = load(bytes);
-	if(doc('main section').length < 4 || !doc('main h1').length || doc('#wpadminbar, body.logged-in').length) throw Error('Página incompleta: '+route);
-	routes.set(route,bytes);
+	if (!doc('main h1').length || doc('#wpadminbar, body.logged-in').length) throw Error('Página incompleta ou com sessão autenticada: ' + route);
+	routes.set(route, bytes);
 }
-if (/id="wpadminbar"|class="[^"]*logged-in/.test(page.toString())) throw Error('Sessão autenticada na captura');
 
 // 2. Regras de mídia a partir do manifesto do devHenriques.
 const media = JSON.parse(fs.readFileSync(path.join(source, 'scripts/media/manifest.json'))).assets;
 const approved = new Set(media.filter(m => m.status === 'autorizada').map(m => m.filename));
 const privatePermitted = new Set(media.filter(m => m.presentationPermissions?.privateClientReview === 'permitted').map(m => m.filename));
 const brand = ['logo-henriques-marques-header.png', 'logo-henriques-marques-rodape.png'];
-const forbidden = /devhenriques\.test|localhost|127\.0\.0\.1|\/wp-admin\b|wp-json|\/wp-content\/|wpnonce|data-local-preview|\[TESTE\]|[a-z]:\\|wp-config\.php/i;
+const forbidden = /devhenriques\.test|localhost|127\.0\.0\.1|\/wp-admin\b|wp-json|\/wp-content\/|wpnonce|data-local-preview|\[TESTE\]|[a-z]:\\|wp-config\.php|obras-realizadas/i;
 const dist = '/wp-content/themes/k7-institutional/assets/dist/';
 const viteManifest = JSON.parse(fs.readFileSync(manifestFile));
 const entries = new Map(Object.values(viteManifest).map(m => [dist + m.file, m]));
-
-const summaries = [
-	'Uma prévia dos pontos que podem compor uma revisão das instalações elétricas.',
-	'Uma prévia dos assuntos previstos para o artigo sobre segurança contra incêndio.',
-	'Uma prévia dos temas ligados à reforma e à ampliação dos centros de medição.',
-];
 const notice = "let timer; document.addEventListener('click', event => { if (!event.target.closest('[data-preview-unavailable]')) return; event.preventDefault(); const note = document.getElementById('preview-note'); note.style.display = 'block'; clearTimeout(timer); timer = setTimeout(() => note.style.display = 'none', 3500); });";
 
 async function build(variant, route, captured) {
@@ -81,7 +80,7 @@ async function build(variant, route, captured) {
 		if (kind === 'images') {
 			const original = name.replace(/-\d+x\d+(?=\.)/, '');
 			const allowed = approved.has(original) || brand.includes(original) || (isPrivate && privatePermitted.has(original));
-			if (!url.pathname.startsWith('/wp-content/uploads/') || !allowed) throw Error(`Mídia sem autorização para a variante ${variant}: ${name}`);
+			if (!url.pathname.startsWith('/wp-content/uploads/') || !allowed) throw Error(`Mídia sem autorização para a variante ${variant}: ${name} (${route})`);
 		}
 		const target = '/assets/' + kind + '/' + name;
 		if (assets.has(target) && assets.get(target) !== url.href) throw Error('Colisão: ' + name);
@@ -89,46 +88,18 @@ async function build(variant, route, captured) {
 		return target;
 	}
 
-	// Conteúdo restrito (marcado com data-local-preview no WordPress local).
-	if (isPrivate) {
-		$('.k7-indicators__item,.k7-projects').removeAttr('data-local-preview');
-		$('.k7-indicators__eyebrow,.k7-projects__eyebrow').append(' · Dados provisórios');
-		// Marcas autorizadas só para a homologação privada: mantém o markup do WordPress e
-		// avisa o cliente de que marcas e vínculos ainda dependem da aprovação dele.
-		$('.k7-projects__logo[data-local-preview],.k7-safety__refs [data-local-preview]').removeAttr('data-local-preview');
-		$('.k7-projects__eyebrow,.k7-safety__refs-title').append(' · Marcas e vínculos provisórios, sujeitos à aprovação do cliente');
-	} else {
-		$('.k7-indicators__item[data-local-preview]').each((_, e) => {
-			const item = $(e);
-			const label = item.find('.k7-stat__label').text();
-			item.removeAttr('data-local-preview').empty().append('<p class="k7-stat"><span class="k7-stat__value">—</span><span class="k7-stat__label"></span></p>');
-			item.find('.k7-stat__label').text(label + ' · ilustrativo');
-		});
-		$('.k7-projects[data-local-preview]').removeAttr('data-local-preview');
-		$('.k7-projects__title').text('Obras realizadas');
-		$('.k7-projects__logo[data-local-preview],.k7-safety__refs [data-local-preview]').each((_, e) => {
-			$(e).removeAttr('data-local-preview').empty().append('<span>Marca ilustrativa</span>');
-		});
-	}
-	$('[data-local-preview]').remove();
+	// Conteúdo restrito (marcado com data-local-preview no WordPress local): só na privada.
+	if (isPrivate) $('[data-local-preview]').removeAttr('data-local-preview');
+	else $('[data-local-preview]').remove();
 
-	// Blog: três cards demonstrativos.
-	const cards = $('.k7-blog article');
-	if (route==='/' && cards.length !== summaries.length) throw Error('Revise a seleção de artigos demonstrativos.');
-	cards.each((i, e) => {
-		const card = $(e);
-		const title = card.find('.k7-card__title a');
-		title.text(isPrivate ? title.text().replace(/^\[TESTE\]\s*/i, '') : 'Conteúdo ilustrativo · ' + card.find('.k7-card__category').text());
-		card.find('.k7-card__test').text('Ilustrativo');
-		const excerpt = card.find('.k7-card__excerpt');
-		excerpt.text(isPrivate ? excerpt.text().replace(/\bTESTE\b/gi, 'demonstração') : summaries[i]);
-		card.find('.k7-card__media--empty').empty().append('<span>Imagem ilustrativa a definir</span>');
-	});
-	$('article').filter((_, e) => /\bTESTE\b/i.test($(e).text())).remove();
+	// Obras realizadas: fora da apresentação (itens de menu/rodapé e qualquer outro link).
+	$('li').filter((_, e) => $(e).children('a').toArray().some(a => /\/obras-realizadas\//.test($(a).attr('href') || ''))).remove();
+	if ($('main .k7-card--project, main [class*="k7-projects-hub"], .k7-project-detail').length) throw Error('Conteúdo de Obras realizadas em ' + route);
 
 	// Limpeza de recursos do WordPress que não fazem sentido no estático.
 	$('form,iframe,script:not(#k7-institutional-js-module),meta[name=generator],link:not([rel=stylesheet]),#wp-emoji-styles-inline-css').remove();
-	$('meta[name=robots]').attr('content', 'noindex, nofollow, noarchive');
+	$('meta[name=robots]').remove();
+	$('head').prepend('<meta name="robots" content="noindex, nofollow, noarchive">');
 
 	function bundle(entry) {
 		const item = viteManifest[entry];
@@ -152,6 +123,8 @@ async function build(variant, route, captured) {
 			}).join(', '));
 		}
 	});
+	// Links diretos para arquivos de imagem (ex.: ampliação de galeria).
+	$('a[href*="/wp-content/uploads/"]').each((_, e) => { $(e).attr('href', capture($(e).attr('href'), 'images')); });
 	$('style.wp-fonts-local').each((_, e) => {
 		$(e).text($(e).text().replace(/url\(['"]?([^)'"]+)['"]?\)/g, (_, url) => {
 			if (new URL(url).pathname !== '/wp-content/themes/k7-institutional/assets/fonts/archivo/archivo-latin.woff2') throw Error('Fonte desconhecida');
@@ -159,17 +132,12 @@ async function build(variant, route, captured) {
 		}));
 	});
 	$('a[href]').each((_, e) => {
-		const href = $(e).attr('href'), url = new URL(href, origin+route);
-		if (url.origin !== origin) return;
-		if (href === '#') return; // "Voltar ao topo" (funciona sem JS).
-		if(url.pathname==='/areas-de-atuacao/' && !url.search){$(e).attr('href','/#areas-de-atuacao');return;}
-		if(!url.search && (url.pathname==='/' || (isPrivate && routes.has(url.pathname)))) {
-			if(!url.hash || url.pathname!==route || $('[id]').toArray().some(x=>x.attribs.id===url.hash.slice(1))){
-				$(e).attr('href',(url.pathname===route && url.hash?'':url.pathname)+url.hash);return;
-			}
-		}
-		if (url.pathname === '/' && !url.search && (!url.hash || $('[id]').toArray().some(x => x.attribs.id === url.hash.slice(1)))) {
-			$(e).attr('href', url.hash || '/');
+		const href = $(e).attr('href');
+		if (href === '#' || href.startsWith('/assets/')) return; // "Voltar ao topo" e mídia já capturada.
+		const url = new URL(href, origin + route);
+		if (url.origin !== origin) return; // WhatsApp, telefone, redes sociais.
+		if (routes.has(url.pathname)) {
+			$(e).attr('href', (url.pathname === route && url.hash && !url.search ? '' : url.pathname) + url.search + url.hash);
 			return;
 		}
 		$(e).attr({ href: '#preview-note', 'data-preview-unavailable': '', 'aria-describedby': 'preview-note' });
@@ -179,16 +147,16 @@ async function build(variant, route, captured) {
 	const html = $.html().replace(/\/\*# sourceURL=[^*]*\*\//g, '');
 	if (forbidden.test(html) || /\bTESTE\b/.test($('body').text())) {
 		const i = html.search(forbidden);
-		throw Error('HTML requer revisão: ' + html.slice(Math.max(0, i - 90), i + 110));
+		throw Error(`HTML requer revisão (${route}): ` + html.slice(Math.max(0, i - 90), i + 110));
 	}
 
 	const files = new Map();
 	for (const [target, url] of [...assets].sort(([a], [b]) => a.localeCompare(b))) {
 		const bytes = await fetchLocal(url);
-		if (/\.(js|css)$/.test(target) && forbidden.test(bytes.toString())) throw Error('Referência local em ' + target);
+		if (/\.(js|css)$/.test(target) && /devhenriques\.test|localhost|127\.0\.0\.1|wp-json|wpnonce/i.test(bytes.toString())) throw Error('Referência local em ' + target);
 		files.set(target, bytes);
 	}
-	files.set(route+'index.html', Buffer.from(html));
+	files.set(route + 'index.html', Buffer.from(html));
 	files.set('/robots.txt', Buffer.from('User-agent: *\nDisallow: /\n'));
 	files.set('/assets/notice.js', Buffer.from(notice));
 	if (isPrivate) {
@@ -200,21 +168,18 @@ async function build(variant, route, captured) {
 	return files;
 }
 
-// 3. Monta todas as variantes pedidas a partir da mesma captura.
+// 3. Monta as variantes pedidas a partir da mesma captura.
 const built = new Map();
 for (const variant of variants) {
-	const files=new Map();
-	for(const [route,captured] of routes){
-		if(variant==='public' && route!=='/') continue; // Conteúdo interno exclusivo da homologação.
-		for(const [name,data] of await build(variant,route,captured)) files.set(name,data);
-	}
-	built.set(variant,files);
+	const files = new Map();
+	for (const [route, captured] of routes) for (const [name, data] of await build(variant, route, captured)) files.set(name, data);
+	built.set(variant, files);
 }
-for(const [route,captured] of routes) if(!captured.equals(await fetchLocal(origin+route))) throw Error('Origem mudou: '+route);
-if (before !== stamp() || sha(page) !== sha(await fetchLocal(origin + '/'))) throw Error('Origem mudou durante a captura');
+for (const [route, captured] of routes) if (!captured.equals(await fetchLocal(origin + route))) throw Error('Origem mudou: ' + route);
+if (before !== stamp()) throw Error('Origem mudou durante a captura');
 
 // 4. Escreve em pasta temporária, verifica e só então substitui (a anterior vira .previous-*).
-const report = { source: git('rev-parse', '--short', 'HEAD').trim(), fingerprint: before.slice(0, 16), variants: {} };
+const report = { source: git('rev-parse', '--short', 'HEAD').trim() + (dirty ? ' + alterações não commitadas (NÃO reprodutível; não versionar nem publicar)' : ''), fingerprint: before.slice(0, 16), routes: [...routes.keys()], variants: {} };
 for (const [variant, files] of built) {
 	const next = fs.mkdtempSync(path.join(root, '.export-'));
 	for (const [name, data] of files) {
@@ -227,18 +192,17 @@ for (const [variant, files] of built) {
 		fs.rmSync(next, { recursive: true, force: true });
 		throw Error(`Verificação da variante ${variant} falhou:\n- ` + problems.join('\n- '));
 	}
-	const output = path.join(root, 'public');
+	const output = path.join(root, outputs[variant]);
 	const digest = sha([...files].map(([n, d]) => n + ':' + sha(d)).join('\n'));
-	const previous = fs.existsSync(output) ? fs.readdirSync(output, { recursive: true }).length : 0;
 	const unchanged = fs.existsSync(output) && sha(listDigest(output)) === sha(listDigest(next));
 	if (unchanged) {
 		fs.rmSync(next, { recursive: true, force: true });
 	} else {
-		const backup = path.join(root, `.previous-${Date.now()}-${variant === 'private' ? 'private-review' : 'public'}`);
+		const backup = path.join(root, `.previous-${Date.now()}-${outputs[variant]}`);
 		if (fs.existsSync(output)) fs.renameSync(output, backup);
 		try { fs.renameSync(next, output); } catch (err) { if (fs.existsSync(backup)) fs.renameSync(backup, output); throw err; }
 	}
-	report.variants[variant] = { files: files.size, bytes: [...files.values()].reduce((n, v) => n + v.length, 0), digest: digest.slice(0, 16), unchanged, previousEntries: previous };
+	report.variants[variant] = { output: outputs[variant], files: files.size, bytes: [...files.values()].reduce((n, v) => n + v.length, 0), digest: digest.slice(0, 16), unchanged };
 }
 console.log(JSON.stringify(report, null, 2));
 
