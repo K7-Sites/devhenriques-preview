@@ -68,7 +68,7 @@ const forbidden = /devhenriques\.test|localhost|127\.0\.0\.1|\/wp-admin\b|wp-jso
 const dist = '/wp-content/themes/k7-institutional/assets/dist/';
 const viteManifest = JSON.parse(fs.readFileSync(manifestFile));
 const entries = new Map(Object.values(viteManifest).map(m => [dist + m.file, m]));
-const notice = "let timer; document.addEventListener('click', event => { if (!event.target.closest('[data-preview-unavailable]')) return; event.preventDefault(); const note = document.getElementById('preview-note'); note.style.display = 'block'; clearTimeout(timer); timer = setTimeout(() => note.style.display = 'none', 3500); });";
+const notice = "let timer; const base = 'Página interna disponível na versão definitiva.'; document.addEventListener('click', event => { const trigger = event.target.closest('[data-preview-unavailable]'); if (!trigger) return; event.preventDefault(); const note = document.getElementById('preview-note'); note.textContent = trigger.dataset.previewMessage || base; note.style.display = 'block'; clearTimeout(timer); timer = setTimeout(() => note.style.display = 'none', 3500); }); const pick = new URLSearchParams(location.search).get('servico'); const select = document.getElementById('k7-field-service'); if (pick && select && [...select.options].some(o => o.value === pick)) select.value = pick;";
 
 async function build(variant, route, captured) {
 	const isPrivate = variant === 'private';
@@ -99,14 +99,29 @@ async function build(variant, route, captured) {
 	$('li').filter((_, e) => $(e).children('a').toArray().some(a => /\/obras-realizadas\//.test($(a).attr('href') || ''))).remove();
 	if ($('main .k7-card--project, main [class*="k7-projects-hub"], .k7-project-detail').length) throw Error('Conteúdo de Obras realizadas em ' + route);
 
+	// Formulário de pedido (etapa 10): visível e preenchível na prévia, mas sem envio. Sai o
+	// <form> (vira <div>), saem os campos técnicos (ação, nonce, token, assinatura, origem e o
+	// campo-armadilha) e o atributo que carrega o script de envio; "Enviar pedido" mostra o aviso.
+	$('form[data-lead-form]').each((_, e) => {
+		const form = $(e);
+		form.find('input[type=hidden], .k7-lead-form__trap, template').remove();
+		form.find('[data-lead-submit]').attr({ type: 'button', 'data-preview-unavailable': '', 'data-preview-message': 'Envio disponível na versão definitiva do site.', 'aria-describedby': 'preview-note' }).removeAttr('data-lead-submit').removeAttr('data-sending');
+		const div = $('<div></div>').attr({ class: form.attr('class'), 'data-preview-form': '' }).html(form.html());
+		form.replaceWith(div);
+	});
+
 	// Limpeza de recursos do WordPress que não fazem sentido no estático.
 	$('form,iframe,script:not(#k7-institutional-js-module),meta[name=generator],link:not([rel=stylesheet]),#wp-emoji-styles-inline-css').remove();
 	$('meta[name=robots]').remove();
 	$('head').prepend('<meta name="robots" content="noindex, nofollow, noarchive">');
 
+	const bundled = new Set(); // Importações podem formar ciclos (módulo compartilhado entre entradas).
 	function bundle(entry) {
+		if (bundled.has(entry)) return;
+		bundled.add(entry);
 		const item = viteManifest[entry];
 		capture(dist + item.file, item.file.endsWith('.js') ? 'js' : 'css');
+		for (const css of item.css || []) capture(dist + css, 'css');
 		for (const dep of [...item.imports || [], ...item.dynamicImports || []]) bundle(dep);
 	}
 	$('link[rel=stylesheet],script[src]').each((_, e) => {
@@ -178,7 +193,9 @@ for (const variant of variants) {
 	for (const [route, captured] of routes) for (const [name, data] of await build(variant, route, captured)) files.set(name, data);
 	built.set(variant, files);
 }
-for (const [route, captured] of routes) if (!captured.equals(await fetchLocal(origin + route))) throw Error('Origem mudou: ' + route);
+// Campos do formulário que mudam a cada visita (removidos da saída) não contam como mudança da origem.
+const stable = buf => buf.toString().replace(/(name="(?:_k7_lead_nonce|submission_token|rendered_at|signature)" value=")[^"]*"/g, '$1"');
+for (const [route, captured] of routes) if (stable(captured) !== stable(await fetchLocal(origin + route))) throw Error('Origem mudou: ' + route);
 if (before !== stamp()) throw Error('Origem mudou durante a captura');
 
 // 4. Escreve em pasta temporária, verifica e só então substitui (a anterior vira .previous-*).

@@ -129,6 +129,13 @@ export function verifyVariant(dir, variant, source = path.join(root, '../devHenr
 		if (!list.includes('/favicon.ico')) fail('Privada: favicon ausente');
 	} else if (list.includes('/favicon.ico')) fail('Pública: favicon provisório presente');
 
+	// Contato: formulário visível, sem envio (sem <form>, campos técnicos nem script de envio).
+	const contact = load(fs.readFileSync(path.join(dir, 'contato/index.html'), 'utf8'));
+	const fields = ['name', 'email', 'phone', 'city', 'company', 'service', 'property', 'priority', 'period', 'message', 'consent'];
+	if (contact('[data-preview-form]').length !== 1 || fields.some(n => !contact(`[data-preview-form] [name="${n}"]`).length)) fail('Contato: formulário de pedido incompleto na prévia');
+	if (contact('[data-preview-form] input[type=hidden], [data-lead-form], [data-lead-submit], [name="_k7_lead_nonce"], [name="submission_token"]').length) fail('Contato: campos técnicos ou script de envio presentes');
+	if (!contact('[data-preview-form] [data-preview-unavailable][data-preview-message]').length) fail('Contato: "Enviar pedido" sem o aviso da prévia');
+
 	// Blog e artigos.
 	const blog = load(fs.readFileSync(path.join(dir, 'blog/index.html'), 'utf8'));
 	if (blog('.k7-card--post').length !== ARTICLES.length) fail('Blog: esperava ' + ARTICLES.length + ' artigos');

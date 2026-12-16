@@ -9,7 +9,7 @@ Exportação estática das páginas do WordPress local do devHenriques (pasta ir
 | Pública | `public/` | versionada | Só mídias `autorizada` do manifesto, o logotipo da empresa e as mídias de `preview-permissions.json`; o restante do conteúdo restrito (`data-local-preview`) é removido |
 | Privada | `private-review/` | **fora do Git** (`.gitignore` e `.vercelignore`) | Também as marcas com `presentationPermissions.privateClientReview = permitted` (recriações de CREA-SP, Enel e Corpo de Bombeiros) e o favicon provisório de `private-static/` |
 
-Páginas: Home, Áreas de atuação, os seis serviços, Contato, Blog e os quatro artigos (lista em `ROUTES`, `verify.mjs`). Obras realizadas fica fora (na base local só há registros de TESTE). Links para páginas não exportadas mostram o aviso "Página interna disponível na versão definitiva".
+Páginas: Home, Áreas de atuação, os seis serviços, Contato, Blog e os quatro artigos (lista em `ROUTES`, `verify.mjs`). Obras realizadas fica fora (na base local só há registros de TESTE). Links para páginas não exportadas mostram o aviso "Página interna disponível na versão definitiva". O formulário do Contato aparece e pode ser preenchido (com o serviço pré-selecionado por `?servico=`), mas não envia: o `<form>` vira um bloco comum, sem campos técnicos (nonce, token, assinatura) nem script de envio, e "Enviar pedido" mostra "Envio disponível na versão definitiva do site".
 
 ## Autorizações específicas da prévia
 
