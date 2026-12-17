@@ -16,7 +16,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 // Manutenção preventiva e Construção civil saíram do site em 2026-12-16 (páginas em rascunho no WordPress).
 export const SERVICES = ['projetos-de-engenharia', 'instalacoes-eletricas', 'instalacoes-hidraulicas', 'seguranca-contra-incendio'];
 export const ARTICLES = ['a-importancia-da-manutencao-preventiva-na-eletrica-dos-condominios', 'como-instalar-carregadores-para-carros-eletricos-no-seu-condominio', 'centro-de-medicao-quando-reformar', 'avcb-em-sao-paulo-como-renovar'];
-export const ROUTES = ['/', '/areas-de-atuacao/', ...SERVICES.map(s => `/areas-de-atuacao/${s}/`), '/contato/', '/blog/', ...ARTICLES.map(a => `/${a}/`)];
+export const ROUTES = ['/', '/areas-de-atuacao/', ...SERVICES.map(s => `/areas-de-atuacao/${s}/`), '/contato/', '/blog/', '/politica-de-privacidade/', ...ARTICLES.map(a => `/${a}/`)];
 
 const allowedExt = new Set(['.html', '.css', '.js', '.woff2', '.webp', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.txt']);
 const textExt = new Set(['.html', '.css', '.js', '.txt', '.svg']);
