@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 /** Páginas da apresentação (Obras realizadas fica fora: só há registros de TESTE na base local). */
-export const SERVICES = ['projetos-de-engenharia', 'instalacoes-eletricas', 'instalacoes-hidraulicas', 'seguranca-contra-incendio', 'manutencao-preventiva', 'construcao-civil'];
+// Manutenção preventiva e Construção civil saíram do site em 2026-12-16 (páginas em rascunho no WordPress).
+export const SERVICES = ['projetos-de-engenharia', 'instalacoes-eletricas', 'instalacoes-hidraulicas', 'seguranca-contra-incendio'];
 export const ARTICLES = ['a-importancia-da-manutencao-preventiva-na-eletrica-dos-condominios', 'como-instalar-carregadores-para-carros-eletricos-no-seu-condominio', 'centro-de-medicao-quando-reformar', 'avcb-em-sao-paulo-como-renovar'];
 export const ROUTES = ['/', '/areas-de-atuacao/', ...SERVICES.map(s => `/areas-de-atuacao/${s}/`), '/contato/', '/blog/', ...ARTICLES.map(a => `/${a}/`)];
 
@@ -123,8 +124,11 @@ export function verifyVariant(dir, variant, source = path.join(root, '../devHenr
 	if (!home('[data-reveal]').length) fail('Home: animações (data-reveal) ausentes');
 	// Faixa de referências: as 4 nas duas variantes (CREA-SP, Enel e Corpo de Bombeiros na
 	// pública por autorização expressa da prévia, preview-permissions.json), nesta ordem.
-	const refsNames = home('.k7-refs-band__card .k7-refs-band__name').toArray().map(e => home(e).text().trim()).join(' | ');
-	if (refsNames !== 'CREA-SP | Enel | Corpo de Bombeiros | ABNT' || home('.k7-refs-band__card img').length !== 4) fail(`Faixa de referências: esperava CREA-SP, Enel, Corpo de Bombeiros e ABNT com logotipo; há "${refsNames}"`);
+	// Desde 2026-12-17 (ADR-103) a faixa mostra só os logotipos: a ordem é conferida pelo texto alternativo.
+	const refsNames = home('.k7-refs-band__logo img').toArray().map(e => (home(e).attr('alt') || '').trim()).join(' | ');
+	if (refsNames !== 'CREA-SP | Enel | Corpo de Bombeiros | ABNT' || home('.k7-refs-band').length !== 1) fail(`Faixa de referências: esperava uma faixa com CREA-SP, Enel, Corpo de Bombeiros e ABNT; há "${refsNames}"`);
+	// Avaliações de clientes (ADR-101): as 6 autorizadas, logo antes da faixa de referências.
+	if (home('.k7-reviews .k7-review').length !== 6) fail('Home: esperava 6 avaliações, há ' + home('.k7-reviews .k7-review').length);
 	if (isPrivate) {
 		if (!list.includes('/favicon.ico')) fail('Privada: favicon ausente');
 	} else if (list.includes('/favicon.ico')) fail('Pública: favicon provisório presente');

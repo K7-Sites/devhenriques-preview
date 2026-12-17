@@ -111,7 +111,13 @@ async function build(variant, route, captured) {
 	});
 
 	// Limpeza de recursos do WordPress que não fazem sentido no estático.
-	$('form,iframe,script:not(#k7-institutional-js-module),meta[name=generator],link:not([rel=stylesheet]),#wp-emoji-styles-inline-css').remove();
+	// Favicon da marca (tema, 2026-12-17): mantido nas duas variantes e copiado para /assets/favicon/.
+	$('link[rel=icon],link[rel=apple-touch-icon]').each((_, e) => {
+		const url = new URL($(e).attr('href'), origin);
+		if (!url.pathname.startsWith('/wp-content/themes/k7-institutional/assets/favicon/')) { $(e).remove(); return; }
+		$(e).attr('href', capture(url.href, 'favicon'));
+	});
+	$('form,iframe,script:not(#k7-institutional-js-module),meta[name=generator],link:not([rel=stylesheet]):not([rel=icon]):not([rel=apple-touch-icon]),#wp-emoji-styles-inline-css').remove();
 	$('meta[name=robots]').remove();
 	$('head').prepend('<meta name="robots" content="noindex, nofollow, noarchive">');
 
