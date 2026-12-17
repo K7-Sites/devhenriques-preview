@@ -90,6 +90,11 @@ export function verifyVariant(dir, variant, source = path.join(root, '../devHenr
 		if ($('main h1').length !== 1) fail('Esperava um H1' + where);
 		if (!$('#k7-institutional-js-module').length || !$('link#k7-institutional-css-css, link#k7-institutional-css').length) fail('CSS/JS do tema ausentes' + where);
 		if ($('.k7-floating').length !== 1 || !$('[data-floating-top]').length) fail('Botão "voltar ao topo" ausente' + where);
+		// Prévia de links: imagem absoluta no domínio da prévia, presente no pacote.
+		const ogImage = $('meta[property="og:image"]').attr('content') || '';
+		const ogMatch = ogImage.match(/^https:\/\/devhenriques-preview\.vercel\.app(\/assets\/images\/[\w.-]+\.(?:jpe?g|png))$/);
+		if (!ogMatch) fail('og:image ausente, relativa ou fora de JPEG/PNG' + where);
+		else refs.add(ogMatch[1]);
 		const wa = $('a.k7-floating__whatsapp');
 		if (wa.length !== 1 || !/^https:\/\/wa\.me\/\d+/.test(wa.attr('href') || '')) fail('WhatsApp flutuante ausente ou inválido' + where);
 		$('a[href]').each((_, e) => {

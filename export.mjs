@@ -33,6 +33,7 @@ const variants = args.includes('--public') ? ['public'] : args.includes('--priva
 const outputs = { public: 'public', private: 'private-review' };
 const theme = path.join(source, 'wp-content/themes/k7-institutional/assets');
 const origin = 'http://devhenriques.test';
+const previewOrigin = 'https://devhenriques-preview.vercel.app'; // Endereço estável da prévia (metatags de compartilhamento).
 const sha = data => createHash('sha256').update(data).digest('hex');
 const git = (...a) => execFileSync('git', ['--no-optional-locks', '-C', source, ...a]).toString();
 
@@ -166,6 +167,20 @@ async function build(variant, route, captured) {
 		}
 		$(e).attr({ href: '#preview-note', 'data-preview-unavailable': '', 'aria-describedby': 'preview-note' });
 	});
+	// Prévia de links compartilhados (Open Graph, ADR-105 do devHenriques): os aplicativos exigem
+	// endereços absolutos. A imagem é capturada como as demais (mesmas regras de autorização) e
+	// apontada para o domínio da prévia; og:url só para páginas exportadas.
+	const og = $('meta[property="og:image"]');
+	$('meta[property="og:image:secure_url"]').remove();
+	if (og.length) {
+		const abs = previewOrigin + capture(og.attr('content'), 'images');
+		og.attr('content', abs).after(`<meta property="og:image:secure_url" content="${abs}">`);
+	}
+	$('meta[property="og:url"]').each((_, e) => {
+		const u = new URL($(e).attr('content'));
+		if (u.origin === origin && routes.has(u.pathname)) $(e).attr('content', previewOrigin + u.pathname); else $(e).remove();
+	});
+
 	$('body').append('<div id="preview-note" role="status" style="display:none;position:fixed;bottom:1rem;left:1rem;z-index:9999;background:#fff;color:#16242b;padding:.75rem 1rem">Página interna disponível na versão definitiva.</div><script src="/assets/notice.js" defer></script>');
 
 	const html = $.html().replace(/\/\*# sourceURL=[^*]*\*\//g, '');
